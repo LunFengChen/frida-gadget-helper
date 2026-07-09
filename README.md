@@ -1,5 +1,7 @@
 # Frida Gadget Helper
 
+>  感觉以前的gadget注入还有使用方式很不方便的感觉，加上最近为了适配trace工具还有魔改rom改了个注入工具，所以写了这个项目
+
 一个很小的 Frida Gadget 注入辅助仓库：用 `xfinjectd` 把 Gadget 注入目标 App，然后用 `frida -H` 连接并加载 `hook.js`。
 
 ## 默认包含
