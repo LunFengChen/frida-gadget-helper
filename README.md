@@ -39,6 +39,15 @@ python inject_frida_gadget.py -p <package>
 frida -H 127.0.0.1:14725 -n Gadget -l hook.js
 ```
 
+如果希望 `frida` 命令退出后脚本继续留在目标进程：
+
+```bash
+python inject_frida_gadget.py \
+  -p <package> \
+  -l hook.js \
+  --eternalize
+```
+
 指定别的 Gadget so：
 
 ```bash
@@ -84,3 +93,6 @@ python inject_frida_gadget.py \
 /data/local/tmp/libgadget.config.so
 ```
 
+## 科普文档
+
+如果想看 Gadget 的设计、配置项和注入方式说明：[`frida-gadget.md`](./frida-gadget.md)。

@@ -236,8 +236,10 @@ Java.perform(function () {
 ## 五、xfinject 注入 libgadget.so，然后 frida 连接注入 JS
 
 如果只是想快速验证 Gadget，不一定非要先做 Zygisk 模块。也可以用 `xfinjectd` 把 `libgadget.so` 注入目标 App，然后主机再用 `frida -H` 连接进去加载 `hook.js`。
-xfinject链接： <https://github.com/LunFengChen/xfinject/>，方案是zygote trap, fork来自gozinject
-我在放了一个单独脚本，会放到星球：
+
+xfinject 链接：<https://github.com/LunFengChen/xfinject/>，方案是 zygote trap，fork 自 gozinject。
+
+仓库里放了一个单独脚本：
 
 ```text
 inject_frida_gadget.py
@@ -246,47 +248,34 @@ inject_frida_gadget.py
 它只做三件事：
 
 ```text
-1. 生成 libgadget.config.so。
+1. 准备 libgadget.config.so。
 2. 用 xfinjectd 把 libgadget.so 注入目标进程。
 3. 可选：自动执行 frida -H 127.0.0.1:14725 -n Gadget -l hook.js。
 ```
 
 ### 5.0 这个脚本需要准备什么
 
-脚本不会凭空带 Gadget，需要 kit 目录里先有这些东西：
+脚本和依赖文件直接放在仓库根目录，下面表格就是全部默认文件：
 
 | 文件 / 工具 | 默认位置 | 是否必须 | 说明 |
 |---|---|---|---|
-| rusda Gadget so | `libgadget-rusda.so` | 必须 | 默认使用它，脚本会推到设备 `/data/local/tmp/libgadget.so` |
-| xfinjectd | `bin/xfinjectd` | 必须 | 用它把 Gadget 注入目标进程 |
-| Gadget config | 脚本自动生成，或 `--config <path>` 指定 | 可选 | 不指定就按 `--port/--address/--on-load` 生成；指定后原样推成 `libgadget.config.so` |
-| hook.js | 你自己指定，比如 `examples/com.taobao.idlefish/hook.js` | 可选 | 加 `-l hook.js` 时需要；不加 `-l` 就只注入 Gadget，后面手动 frida 连接 |
+| rusda Gadget so | `./libgadget-rusda.so` | 必须 | 默认使用它，脚本会推到设备 `/data/local/tmp/libgadget.so` |
+| xfinjectd | `./xfinjectd` | 必须 | 用它把 Gadget 注入目标进程 |
+| Gadget config | `./libgadget-rusda.config.so`，或 `--config <path>` 指定 | 可选 | 不指定时优先找 Gadget so 同目录配置，找不到才自动生成 |
+| hook.js | `./hook.js` 或你自己通过 `-l` 指定 | 可选 | 加 `-l hook.js` 时自动连接并加载；不加 `-l` 就只注入 Gadget，后面手动 frida 连接 |
 | adb | PATH 里 | 必须 | push 文件、forward 端口、执行 xfinjectd |
 | frida CLI | PATH 里 | `-l` 时必须 | 脚本自动连接并加载 JS 时需要 |
 | root / su | 设备上 | 必须 | xfinjectd 注入和 chmod 需要 root |
 | 目标 App | 设备已安装 | 必须 | `-p <package>` 必须是真实包名 |
 
-所以最小目录结构大概是：
-
-```text
-xfqtrace-kit/
-├── inject_frida_gadget.py
-├── bin/
-│   ├── xfinjectd
-│   └── libgadget-rusda.so
-└── examples/
-    └── <package>/
-        └── hook.js
-```
-
-`libgadget.config.so` 默认不需要你提前放。脚本会按下面顺序找配置：
+`libgadget.config.so` 默认不需要你提前单独放。脚本会按下面顺序找配置：
 
 ```text
 1. 显式 --config <path>
 2. Gadget so 同目录、同 basename 的 config
    例如 libgadget-rusda.so -> libgadget-rusda.config.so
 3. Gadget so 同目录的 libgadget.config.so
-4. 都没有就自动生成一份 listen + wait 配置
+4. 都没有就自动生成 listen + wait 配置
 ```
 
 最终不管本地文件叫什么，推到设备后都会命名为：
@@ -295,27 +284,19 @@ xfqtrace-kit/
 /data/local/tmp/libgadget.config.so
 ```
 
-所以最方便的方式就是把 Gadget so 和 config 放同一个目录，例如：
+如果你不用默认的 rusda Gadget，也可以直接指定别的 so：
 
-```text
-bin/
-├── libgadget-rusda.so
-└── libgadget-rusda.config.so
-```
-
-或者：
-
-```text
-bin/
-├── libgadget-custom.so
-└── libgadget-custom.config.so
+```bash
+python inject_frida_gadget.py \
+  -p <package> \
+  --gadget /path/to/libgadget.so \
+  -l hook.js
 ```
 
 如果你想完全自定义 Gadget 配置，也可以自己写一个 JSON/config 文件，然后通过 `--config` 指定：
 
 ```bash
 python inject_frida_gadget.py \
-  --serial <serial> \
   -p <package> \
   --config ./libgadget.config.so \
   -l hook.js
@@ -327,63 +308,46 @@ python inject_frida_gadget.py \
 /data/local/tmp/libgadget.config.so
 ```
 
-也就是说你可以自己配置 `listen`、`connect`、`script`、`script-directory` 等模式。
-
-如果你不用 rusda 的 Gadget，也可以自己指定：
-
-```bash
-python inject_frida_gadget.py \
-  --serial <serial> \
-  -p <package> \
-  --gadget /path/to/libgadget.so \
-  -l hook.js
-```
-
-如果想用其他 Gadget so，直接指定路径就行：
-
-```bash
-python inject_frida_gadget.py \
-  --serial <serial> \
-  -p <package> \
-  --gadget ./libgadget-custom.so \
-  -l hook.js
-```
-
-注意：这个仓库默认只放 rusda Gadget；其他 Gadget so 自己本地用 `--gadget` 指定即可。
-
 ### 5.1 最常用命令
+
+`--serial` 不是必须的；只有电脑连了多台设备，或者 adb 默认设备不对时才需要加。
 
 直接注入 Gadget，并自动加载 JS：
 
 ```bash
 python inject_frida_gadget.py \
-  --serial <serial> \
   -p <package> \
   -l hook.js
 ```
 
-例如：
+例如多设备时：
 
 ```bash
 python inject_frida_gadget.py \
   --serial 13081FDD4002VL \
   -p com.taobao.idlefish \
-  -l examples/com.taobao.idlefish/hook.js
+  -l hook.js
 ```
 
 如果只想注入 Gadget，后面自己手动连：
 
 ```bash
-python inject_frida_gadget.py \
-  --serial <serial> \
-  -p <package>
-
+python inject_frida_gadget.py -p <package>
 frida -H 127.0.0.1:14725 -n Gadget -l hook.js
+```
+
+如果希望 `frida` 命令退出后脚本继续留在目标进程：
+
+```bash
+python inject_frida_gadget.py \
+  -p <package> \
+  -l hook.js \
+  --eternalize
 ```
 
 ### 5.2 脚本生成的 Gadget 配置
 
-默认生成的是这个：
+如果没有找到本地 config，脚本默认生成：
 
 ```json
 {
@@ -403,7 +367,6 @@ frida -H 127.0.0.1:14725 -n Gadget -l hook.js
 
 ```bash
 python inject_frida_gadget.py \
-  --serial <serial> \
   -p <package> \
   --on-load resume \
   -l hook.js
@@ -445,22 +408,23 @@ libgadget.so -> libgadget.config.so
 
 | 参数 | 说明 |
 |---|---|
-| `--serial` | adb 设备序列号 |
+| `--serial` | adb 设备序列号，可选；多设备时再指定 |
 | `-p / --package` | 目标包名 |
 | `-l / --load` | Gadget 连上后自动加载的 JS |
+| `--eternalize` | 传给 frida CLI，让脚本在 CLI 退出后仍留在目标进程 |
 | `--port` | Gadget 监听端口，默认 `14725`；未指定 `--config` 时生效 |
 | `--address` | Gadget 监听地址，默认 `0.0.0.0`；未指定 `--config` 时生效 |
 | `--on-load` | `wait` 或 `resume`，默认 `wait`；未指定 `--config` 时生效 |
 | `--config` | 指定自定义 Gadget config；不指定时优先找 Gadget so 同目录 config，找不到再自动生成 |
-| `--gadget` | 指定本地 Gadget so 路径，默认 `libgadget-rusda.so` |
+| `--gadget` | 指定本地 Gadget so 路径，默认 `./libgadget-rusda.so` |
 | `--xfinjectd` | 指定本地 xfinjectd，默认 `./xfinjectd` |
 | `--vma-hide` | `auto` / `always` / `never`，默认 `auto` |
 | `--print-only` | 只打印配置和命令，不真正执行 |
 
 ### 5.5 注意点
 
-1. 包名别写错。比如闲鱼是 `com.taobao.idlefish`，不是 `com.taobao.idelfish`。
-2. 注入前最好先停掉旧 App，避免旧 Gadget 占用端口。
-3. 如果端口被旧进程占了，先 `am force-stop` 旧包，再重新 forward。
+1. 包名别写错。比如闲鱼是 `com.taobao.idlefish`。
+2. 脚本启动前会检测 `14725` 是否已有旧 Gadget 监听；如果当前包占用会先尝试 `am force-stop <package>` 清理。
+3. 如果端口仍然被别的旧进程占用，脚本会退出；这时手动停掉旧 App 或换 `--port`。
 4. Gadget 版本最好和本机 Frida tools 对齐，不然可能连接后断开。
 5. 如果用 `on_load: wait`，脚本需要异步跑 xfinject，再等端口起来后连接；不要傻等 xfinjectd 退出，因为它可能正在等 Gadget 放行。

@@ -3,7 +3,6 @@
 """Standalone helper: inject Frida Gadget with xfinjectd, then attach/load JS.
 
 This script is intentionally generic:
-- no xfQTrace config
 - no trace lifecycle
 - no recipe parsing
 
@@ -165,6 +164,42 @@ def is_gadget_listening(serial, port):
     return bool(p.stdout.strip())
 
 
+
+def gadget_listener_lines(serial, port):
+    p = adb_shell(
+        serial,
+        f"ss -ltnp 2>/dev/null | grep ':{int(port)}' || true",
+        root=True,
+        check=False,
+    )
+    return [line for line in p.stdout.splitlines() if line.strip()]
+
+
+def ensure_no_stale_gadget_listener(serial, package, port):
+    lines = gadget_listener_lines(serial, port)
+    if not lines:
+        return
+
+    print(f"[!] Existing listener on tcp:{int(port)} before injection:")
+    for line in lines:
+        print("    " + line)
+
+    print(f"[*] Force-stopping target package to clear stale Gadget: {package}")
+    adb(serial, "shell", "am", "force-stop", package, check=False)
+    time.sleep(0.5)
+
+    lines = gadget_listener_lines(serial, port)
+    if not lines:
+        print(f"[*] stale tcp:{int(port)} listener cleared")
+        return
+
+    print(f"[!] tcp:{int(port)} is still occupied after force-stop {package}:")
+    for line in lines:
+        print("    " + line)
+    raise SystemExit(
+        f"tcp:{int(port)} is occupied by an old Gadget/process; stop that app or choose --port"
+    )
+
 def wait_for_gadget_port(serial, port, seconds):
     if seconds <= 0:
         return False
@@ -176,12 +211,14 @@ def wait_for_gadget_port(serial, port, seconds):
     return False
 
 
-def run_frida_cli(port, target_name, hook_script, extra_args):
+def run_frida_cli(port, target_name, hook_script, extra_args, eternalize=False):
     if not hook_script:
         print(f"[*] Gadget injected. Attach manually:")
         print(f"    frida -H 127.0.0.1:{int(port)} -n {target_name} -l <hook.js>")
         return 0
     cmd = ["frida", "-H", f"127.0.0.1:{int(port)}", "-n", target_name, "-l", hook_script]
+    if eternalize:
+        cmd.append("--eternalize")
     if extra_args:
         cmd += extra_args
     print("$ " + " ".join(q(x) for x in cmd))
@@ -206,6 +243,7 @@ def main():
     ap.add_argument("--no-forward", action="store_true", help="do not run adb forward")
     ap.add_argument("--wait-port-sec", type=float, default=20.0, help="wait for Gadget TCP listener before running frida")
     ap.add_argument("--print-only", action="store_true", help="print config/commands only")
+    ap.add_argument("--eternalize", action="store_true", help="pass --eternalize to frida so loaded script survives CLI exit")
     ap.add_argument("--", dest="frida_args", nargs=argparse.REMAINDER, help="extra args passed to frida CLI")
     args = ap.parse_args()
 
@@ -280,6 +318,8 @@ def main():
         if args.print_only:
             return
 
+        ensure_no_stale_gadget_listener(args.serial, args.package, args.port)
+
         if not args.no_forward:
             adb(args.serial, "forward", "--remove", f"tcp:{int(args.port)}", check=False)
             adb(args.serial, "forward", f"tcp:{int(args.port)}", f"tcp:{int(args.port)}")
@@ -295,7 +335,7 @@ def main():
         else:
             print(f"[!] Gadget listen port not observed within {args.wait_port_sec:g}s; trying/printing frida command anyway")
 
-        rc = run_frida_cli(args.port, args.target_name, args.hook_script, args.frida_args)
+        rc = run_frida_cli(args.port, args.target_name, args.hook_script, args.frida_args, eternalize=args.eternalize)
 
         # Do not force-kill xfinject or the target app here. If Gadget was in
         # wait mode, attaching lets dlopen return and xfinject should exit by

@@ -10,13 +10,6 @@ venv/
 *.tmp
 .DS_Store
 
-# Trace outputs
-trace_logs/
-xfqtrace_logs/
-logs/
-*.lz4
-*.crash.txt
-
 # Local/private Gadget builds
 libgadget-custom*.so
 libgadget-custom*.config.so
